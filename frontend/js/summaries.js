@@ -191,7 +191,6 @@ async function handleSummarize() {
 
     if (activeTab === 'upload') {
         if (!selectedFile) return showToast('Upload file first!', 'error');
-        inputText = await readFileText(selectedFile);
         title = selectedFile.name.replace(/\.[^/.]+$/, '');
     } else {
         const pasteArea = document.getElementById('pasteTextArea');
@@ -209,7 +208,6 @@ async function handleSummarize() {
             formData.append('file', selectedFile);
             formData.append('detailLevel', currentDetailLevel);
             result = await apiSummarize(formData);
-            inputText = result.original_text;
             title = selectedFile.name.replace(/\.[^/.]+$/, '');
         } else {
             const pasteArea = document.getElementById('pasteTextArea');

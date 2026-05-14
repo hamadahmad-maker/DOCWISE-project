@@ -2,13 +2,21 @@ const mongoose = require('mongoose');
 const db = require('../db');
 const { GoogleGenerativeAI } = require("@google/generative-ai");
 const pdf = require('pdf-parse');
+const officeParser = require('officeparser');
 
 // Configuration Constants
 const CONFIG = {
     MAX_TEXT_LENGTH: 30000, // Reduced to stay within Gemini flash token comfort zone
     MAX_TITLE_LENGTH: 200,
-    ALLOWED_MIMES: ['application/pdf'],
-    MAX_FILE_SIZE: 10 * 1024 * 1024 // 10MB
+    ALLOWED_MIMES: [
+        'application/pdf',
+        'text/plain',
+        'application/msword',
+        'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        'application/vnd.ms-powerpoint',
+        'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+    ],
+    MAX_FILE_SIZE: 15 * 1024 * 1024 // 15MB
 };
 
 const axios = require('axios');
@@ -66,16 +74,32 @@ exports.summarize = async (req, res, next) => {
         let mode = 'text';
         let finalTitle = reqTitle || 'Untitled Summary';
 
-        // 1. PDF Extraction Logic
+        // 1. Extraction Logic
         if (req.file) {
+            console.log(`[DEBUG] Processing file: ${req.file.originalname} (${req.file.mimetype})`);
+            
             if (!CONFIG.ALLOWED_MIMES.includes(req.file.mimetype)) {
-                return res.status(400).json({ error: 'Invalid file type. PDFs only.' });
+                return res.status(400).json({ error: 'Invalid file type. Supported: PDF, TXT, DOC/DOCX, PPT/PPTX' });
             }
             
-            const pdfData = await pdf(req.file.buffer);
-            textToProcess = pdfData.text.trim();
+            try {
+                if (req.file.mimetype === 'application/pdf') {
+                    const pdfData = await pdf(req.file.buffer);
+                    textToProcess = pdfData.text.trim();
+                } else if (req.file.mimetype === 'text/plain') {
+                    textToProcess = req.file.buffer.toString('utf8').trim();
+                } else {
+                    // officeparser for docx, pptx, etc.
+                    const officeData = await officeParser.parseOffice(req.file.buffer);
+                    textToProcess = (typeof officeData === 'string' ? officeData : officeData.toText()).trim();
+                }
+            } catch (err) {
+                console.error('Extraction Error:', err.message);
+                return res.status(400).json({ error: `Could not extract text from ${req.file.originalname}. The file might be corrupted or password protected.` });
+            }
+
             mode = 'upload';
-            if (!reqTitle) finalTitle = req.file.originalname.replace('.pdf', '');
+            if (!reqTitle) finalTitle = req.file.originalname.replace(/\.[^/.]+$/, '');
         }
 
         if (!textToProcess) {
